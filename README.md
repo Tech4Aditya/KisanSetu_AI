@@ -1,33 +1,43 @@
-# KisanSetu AI
+# KisanSetu
 
-A full-stack farm decision-support workspace for farm decision support. This repository starts with working, explainable baseline engines rather than fake AI responses.
+KisanSetu is a farmer-oriented farm-planning workspace. It combines a persistent farm profile, transparent crop-fit scoring, an indicative nutrient overview, farm-economics scenarios, scheme discovery, a small curated advisory assistant, and an on-demand local weather forecast.
 
-## Included in this starter
+> **Important:** This repository is a hackathon/demo build, not a certified agronomy service. Crop cost/revenue assumptions, crop compatibility rules, fertilizer nutrient baselines and scheme matching rules are illustrative. They are not field prescriptions, guaranteed yields/income, or official eligibility decisions. Verify decisions with the relevant Krishi Vigyan Kendra (KVK), state agricultural university, agriculture department or bank.
 
-- **Farm profile API** with input validation.
-- **Crop recommendation engine** using transparent rule-based scoring across soil, season, irrigation, budget and land area.
-- **Fertilizer planning endpoint** with configurable demo nutrient recommendations. Values are explicitly estimates, not agronomic prescriptions.
-- **Farm simulator** for comparing crop scenarios and estimated economics.
-- **Scheme matcher** with a small, clearly-labelled sample dataset. Eligibility is indicative and must be verified against official scheme rules.
-- **Next.js frontend** with a farm-input form and working API integration.
-- **PostgreSQL + Docker Compose** setup.
+## Product capabilities
 
-## Quick start (Docker)
+- **Farm profile:** create, reload and update a farm profile stored in PostgreSQL.
+- **Crop planner:** transparent rule-based ranking using soil, season, irrigation and budget. Each result shows reasons and indicative economics.
+- **Weather:** fetch current conditions and a three-day outlook for a district using Open-Meteo geocoding and forecast APIs. The UI shows the provider and fetch time. A forecast is not a crop-specific agrometeorological advisory.
+- **Fertilizer overview:** calculates indicative nutrient totals from demo baselines. It does not convert nutrient requirements into fertilizer product quantities and must not be used as an application prescription.
+- **Farm simulator:** compares user-entered crop scenarios and checks land/budget constraints.
+- **Scheme discovery:** matches against a tiny illustrative catalogue. A potential match is not eligibility confirmation.
+- **Ask KisanSetu:** deterministic curated advisory cards. This is **not** an LLM, live web search or RAG system.
 
-1. Install Docker Desktop.
-2. Copy `.env.example` to `.env`.
-3. Run:
+## Run with Docker
 
-```bash
-docker compose up --build
-```
+Requirements: Docker Desktop with Compose.
 
+1. Copy the environment template:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   On macOS/Linux: `cp .env.example .env`
+
+2. Change the database password in `.env` for any shared environment. The default is for local development only.
+3. Build and start the stack:
+
+   ```bash
+   docker compose up --build
+   ```
 4. Open:
    - Frontend: http://localhost:3000
    - API docs: http://localhost:8000/docs
    - Health: http://localhost:8000/health
 
-The API currently uses PostgreSQL for persistence-ready infrastructure, while the initial recommendation calculations are stateless. The `farms` table is created on startup.
+Stop containers with `docker compose down`. Use `docker compose down -v` only when you intentionally want to delete the local PostgreSQL volume and all saved farm profiles.
 
 ## Run without Docker
 
@@ -36,20 +46,19 @@ The API currently uses PostgreSQL for persistence-ready infrastructure, while th
 ```bash
 cd backend
 python -m venv .venv
-# Windows: .venv\Scripts\activate
-source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-Set `DATABASE_URL` if you want PostgreSQL. For local quick testing, the default is SQLite.
+Without `DATABASE_URL`, the API uses a local SQLite file. For the Docker stack, it uses PostgreSQL.
 
 ### Frontend
 
 ```bash
 cd frontend
 npm install
-npm run dev
 ```
 
 Create `frontend/.env.local`:
@@ -58,31 +67,67 @@ Create `frontend/.env.local`:
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
 
-## API overview
+Then run `npm run dev`.
 
-- `GET /health`
-- `POST /api/v1/farms`
-- `POST /api/v1/recommendations/crops`
-- `POST /api/v1/recommendations/fertilizer`
-- `POST /api/v1/simulator/compare`
-- `POST /api/v1/schemes/match`
+## API routes
 
-Interactive documentation is available at `/docs`.
+| Method | Route | Purpose |
+|---|---|---|
+| GET | `/health` | API health |
+| POST | `/api/v1/farms` | Save a new farm profile |
+| GET | `/api/v1/farms/latest` | Load the latest saved profile |
+| PUT | `/api/v1/farms/{farm_id}` | Update a saved profile |
+| GET | `/api/v1/weather/current?district=...&state=...` | Current conditions + 3-day forecast |
+| POST | `/api/v1/recommendations/crops` | Rank crop options |
+| POST | `/api/v1/recommendations/fertilizer` | Indicative nutrient overview |
+| POST | `/api/v1/simulator/compare` | Compare farm scenarios |
+| POST | `/api/v1/schemes/match` | Find potential scheme matches |
+| POST | `/api/v1/assistant/ask` | Curated advisory response |
 
-## Important product/data caveats
+Interactive schemas and request testing are available at `/docs`.
 
-This is a working prototype foundation, not certified agricultural advice. Crop scores and economics are demonstration heuristics. Fertilizer quantities must be replaced with soil-test-based, crop-stage-specific recommendations validated by an agronomist and local agricultural university. Scheme records are sample rules, not a complete or current government scheme database. Do not present estimated revenue as guaranteed income.
+## Tests
 
-## Next build milestones
+From the `backend` directory:
 
-1. Replace demo crop/economic parameters with district- and season-specific verified datasets.
-2. Add source URL, geography, validity dates and verification status to every scheme.
-3. Add soil-test report ingestion and crop-stage fertilizer plans.
-4. Add weather and mandi-price providers with caching and timestamps.
-5. Build RAG over verified ICAR/state agricultural university documents with citations.
-6. Add automated tests and field validation with farmers/agronomists.
+```bash
+python -m pytest -q
+```
 
+## Repository layout
 
-## Current advisory behavior
+```text
+backend/       FastAPI, SQLAlchemy models, rules engines and tests
+frontend/      Next.js application and responsive UI
+docs/          Product scope, build notes and API examples
+docker-compose.yml
+```
 
-The `/api/v1/assistant/ask` endpoint uses a small curated set of deterministic advisory cards. It is not an LLM or full RAG pipeline. It avoids inventing field-specific prescriptions and asks for more detail when the question is outside its knowledge cards. Live weather and mandi feeds are not connected yet.
+## Before real-world deployment
+
+1. Replace demo crop compatibility and economics with versioned, district/season-specific data from verified sources.
+2. Have fertilizer calculations reviewed by agronomists and derive product doses from soil-test results, crop stage and local recommendations.
+3. Replace sample scheme rules with official eligibility rules, exclusions, geography, application windows and last-verified dates.
+4. Add authentication, per-farmer authorization, audit logs, privacy controls and secure secrets management. The current demo has no login and the latest-profile endpoint is shared by the deployment.
+5. Add a source-grounded RAG corpus only after rights, document quality, chunking, retrieval evaluation and citations are addressed.
+6. Add an official mandi-price integration with commodity/variety/grade/date matching and transport-cost comparison.
+7. Add automated integration tests, deployment monitoring, rate limits and field validation with farmers and KVK/agronomy experts.
+
+## Data and service attribution
+
+Weather data is requested from [Open-Meteo](https://open-meteo.com/). Other recommendation and planning figures in this demo are local illustrative constants, not a live government data feed.
+
+## Push to GitHub
+
+After extracting the ZIP and reviewing `.env.example` (never commit your real `.env`):
+
+```bash
+git init
+git add .
+git commit -m "Build KisanSetu farm decision workspace"
+git branch -M main
+git remote add origin https://github.com/<your-username>/<your-repo>.git
+git push -u origin main
+```
+
+The `.gitignore` excludes `.env`, local virtual environments, Python caches, Next.js build output and `node_modules`.

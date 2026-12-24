@@ -1,7 +1,10 @@
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from sqlalchemy import text
+from datetime import datetime, timezone
+from urllib.parse import quote
+from urllib.request import Request, urlopen
+import json
 import os
 from .database import Base, engine, get_db
 from . import models
@@ -19,11 +22,72 @@ app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True
 def health():
     return {"status":"ok","service":"kisansetu-api"}
 
+def serialize_farm(farm):
+    return {"id": farm.id, "farmer_name": farm.farmer_name, "state": farm.state,
+            "district": farm.district, "soil_type": farm.soil_type,
+            "land_acres": farm.land_acres, "budget_inr": farm.budget_inr,
+            "irrigation": farm.irrigation,
+            "created_at": farm.created_at.isoformat() if farm.created_at else None}
+
 @app.post("/api/v1/farms")
 def create_farm(payload: FarmInput, db: Session = Depends(get_db)):
     farm = models.Farm(**payload.model_dump())
     db.add(farm); db.commit(); db.refresh(farm)
-    return {"id":farm.id, **payload.model_dump()}
+    return serialize_farm(farm)
+
+@app.get("/api/v1/farms/latest")
+def latest_farm(db: Session = Depends(get_db)):
+    farm = db.query(models.Farm).order_by(models.Farm.created_at.desc(), models.Farm.id.desc()).first()
+    return serialize_farm(farm) if farm else None
+
+@app.put("/api/v1/farms/{farm_id}")
+def update_farm(farm_id: int, payload: FarmInput, db: Session = Depends(get_db)):
+    farm = db.query(models.Farm).filter(models.Farm.id == farm_id).first()
+    if farm is None:
+        raise HTTPException(status_code=404, detail="Farm profile not found")
+    for key, value in payload.model_dump().items():
+        setattr(farm, key, value)
+    db.commit(); db.refresh(farm)
+    return serialize_farm(farm)
+
+@app.get("/api/v1/weather/current")
+def current_weather(district: str, state: str = "Uttar Pradesh"):
+    """Fetch current conditions and a short forecast from Open-Meteo (no API key)."""
+    query = quote(district)
+    headers = {"User-Agent": "KisanSetu/1.0 (farm-planning demo)"}
+    try:
+        geo_req = Request(f"https://geocoding-api.open-meteo.com/v1/search?name={query}&count=10&countryCode=IN&language=en&format=json", headers=headers)
+        with urlopen(geo_req, timeout=8) as response:
+            geo = json.loads(response.read().decode("utf-8"))
+        results = geo.get("results") or []
+        if not results:
+            raise HTTPException(status_code=404, detail="Could not locate this district. Check the spelling or try a nearby city.")
+        state_match = next((item for item in results if state.lower() in str(item.get("admin1", "")).lower()), None)
+        place = state_match or results[0]
+        lat, lon = place["latitude"], place["longitude"]
+        forecast_url = ("https://api.open-meteo.com/v1/forecast?latitude=" + str(lat) +
+                        "&longitude=" + str(lon) +
+                        "&current=temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m,weather_code" +
+                        "&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=3&timezone=auto")
+        forecast_req = Request(forecast_url, headers=headers)
+        with urlopen(forecast_req, timeout=8) as response:
+            data = json.loads(response.read().decode("utf-8"))
+        current = data.get("current", {})
+        daily = data.get("daily", {})
+        days = [{"date": daily.get("time", [])[i],
+                 "max_c": daily.get("temperature_2m_max", [])[i],
+                 "min_c": daily.get("temperature_2m_min", [])[i],
+                 "rain_probability": daily.get("precipitation_probability_max", [])[i]}
+                for i in range(min(3, len(daily.get("time", []))))]
+        return {"location": {"name": place.get("name"), "admin1": place.get("admin1"), "country": place.get("country")},
+                "current": current, "daily": days, "timezone": data.get("timezone"),
+                "fetched_at": datetime.now(timezone.utc).isoformat(),
+                "source": "Open-Meteo forecast and geocoding APIs",
+                "source_url": "https://open-meteo.com/"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Weather service is temporarily unavailable. Try again later.") from exc
 
 @app.post("/api/v1/recommendations/crops")
 def crops(payload: CropRequest):

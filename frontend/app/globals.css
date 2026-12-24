@@ -4,3 +4,22 @@
 @media(max-width:900px){.sidebar{transform:translateX(-100%);transition:transform .22s;box-shadow:none}.sidebar.sidebar-open{transform:translateX(0);box-shadow:15px 0 40px #17251b20}.mobile-close{display:grid;margin-left:auto;border:0;background:transparent;color:#7b847c}.mobile-menu{display:grid;place-items:center;border:0;background:transparent;color:#526052}.main-area{margin-left:0}.topbar{padding:0 20px}.content-wrap{padding:25px 20px}.overview-grid{grid-template-columns:1fr}.overview-side{display:grid;grid-template-columns:1fr 1fr}.data-note{grid-column:1/-1}.tool-layout{grid-template-columns:1fr}.form-panel{max-width:none}.chat-layout{grid-template-columns:210px minmax(0,1fr)}}
 @media(max-width:620px){.topbar{height:58px;padding:0 14px}.content-wrap{padding:22px 14px}.page-intro{align-items:flex-start;flex-direction:column}.page-intro h1{font-size:27px}.page-intro>.button-primary{align-self:stretch;justify-content:center}.metric-grid{grid-template-columns:1fr 1fr}.metric-card:last-child{grid-column:1/-1}.feature-panel{min-height:245px}.feature-copy{width:75%;padding:20px}.field-art{width:50%;opacity:.75}.feature-copy h2{font-size:23px}.action-grid{grid-template-columns:1fr}.action-card{min-height:110px}.overview-side{grid-template-columns:1fr}.scheme-list{grid-template-columns:1fr}.scheme-intro{align-items:flex-start;flex-wrap:wrap}.scheme-intro .text-button{margin-left:50px}.chat-layout{grid-template-columns:1fr}.chat-context{padding:15px}.chat-context>p{margin-bottom:12px}.context-chip{display:inline-flex;flex-direction:column;gap:4px;border:0;padding:7px 12px 7px 0;margin-right:10px}.chat-disclaimer{margin-top:8px}.chat-panel{min-height:450px}.app-footer{gap:10px;flex-direction:column}.app-footer small{display:block;margin:4px 0 0}.form-fields{grid-template-columns:1fr 1fr}.form-fields.two{grid-template-columns:1fr 1fr}.sim-layout{grid-template-columns:1fr}.sim-global{justify-content:space-between}.scheme-card-bottom{align-items:flex-start;flex-direction:column}.scheme-card>p{min-height:0}}
 @media(max-width:390px){.form-fields,.form-fields.two{grid-template-columns:1fr}.metric-value{font-size:20px}.sim-actions{flex-direction:column}.sim-actions button{justify-content:center}.top-actions{gap:8px}.season-pill{font-size:8px}}
+
+/* Persistent farm profile + live local weather */
+.save-profile-button{margin-top:8px;width:100%;justify-content:center}
+.profile-success{font-size:10px;color:#47764d;background:#edf5eb;border:1px solid #dce9d8;border-radius:7px;padding:9px 10px;margin-top:9px}
+.weather-card{margin-top:13px}
+.weather-location{font-size:10px;color:#7c887d;margin-top:14px}
+.weather-temp{font-family:Georgia,'Times New Roman',serif;font-size:43px;line-height:1.1;color:var(--green);margin:4px 0 10px}
+.weather-temp small{font:400 16px Arial,sans-serif;margin-left:3px;color:#879187}
+.weather-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;padding:10px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.weather-stats span{font-size:8px;color:#929b91;display:flex;flex-direction:column;gap:4px}
+.weather-stats b{font-size:10px;color:#4d5d50}
+.weather-days{display:grid;grid-template-columns:repeat(3,1fr);gap:5px;margin-top:10px}
+.weather-days>div{display:flex;flex-direction:column;gap:5px;background:#f5f7f2;border-radius:7px;padding:8px 6px}
+.weather-days span,.weather-days small{font-size:8px;color:#8a9589}
+.weather-days b{font-size:9px;color:#526253}
+.weather-source{display:block;font-size:8px;color:#9aa39a;margin-top:10px}
+.weather-empty{font-size:9px;line-height:1.6;color:#879187;margin:13px 0}
+.weather-fetch{border:0;background:#edf2eb;color:var(--green);border-radius:7px;padding:9px 10px;font-size:9px;font-weight:700;display:flex;align-items:center;gap:8px}
+.weather-fetch svg{width:12px}

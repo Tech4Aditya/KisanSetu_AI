@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 type Tab = "overview" | "crops" | "fertilizer" | "simulator" | "schemes" | "assistant";
@@ -9,7 +9,7 @@ type Crop = {
   estimated_gross_margin_inr: number; risk: string; water_need: string; reasons: string[];
 };
 const inr = (n:number) => new Intl.NumberFormat("en-IN",{style:"currency",currency:"INR",maximumFractionDigits:0}).format(n);
-const initialFarm = { soil_type:"alluvial", season:"rabi", land_acres:"2", budget_inr:"30000", irrigation:"assured", state:"Uttar Pradesh", district:"Gautam Buddha Nagar" };
+const initialFarm = { farmer_name:"Farm Manager", soil_type:"alluvial", season:"rabi", land_acres:"2", budget_inr:"30000", irrigation:"assured", state:"Uttar Pradesh", district:"Gautam Buddha Nagar" };
 
 function Icon({name}:{name:string}) {
   const common = {width:19,height:19,viewBox:"0 0 24 24",fill:"none",stroke:"currentColor",strokeWidth:"1.7",strokeLinecap:"round" as const,strokeLinejoin:"round" as const};
@@ -53,6 +53,39 @@ export default function Home() {
   ]);
   const [chatBusy,setChatBusy] = useState(false);
   const [mobileOpen,setMobileOpen] = useState(false);
+  const [savedFarmId,setSavedFarmId] = useState<number|null>(null);
+  const [profileBusy,setProfileBusy] = useState(false);
+  const [profileMessage,setProfileMessage] = useState("");
+  const [weather,setWeather] = useState<any>(null);
+  const [weatherBusy,setWeatherBusy] = useState(false);
+  const [weatherError,setWeatherError] = useState("");
+
+  useEffect(()=>{
+    fetch(`${API}/api/v1/farms/latest`).then(r=>r.ok?r.json():null).then(data=>{
+      if(data?.id){setSavedFarmId(data.id);setFarm(old=>({...old,...data,land_acres:String(data.land_acres),budget_inr:String(data.budget_inr)}));}
+    }).catch(()=>{});
+  },[]);
+
+  async function saveFarmProfile(){
+    setProfileBusy(true);setProfileMessage("");
+    const payload={...farm,land_acres:Number(farm.land_acres),budget_inr:Number(farm.budget_inr)};
+    try{
+      const url=savedFarmId?`${API}/api/v1/farms/${savedFarmId}`:`${API}/api/v1/farms`;
+      const response=await fetch(url,{method:savedFarmId?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not save farm profile.");
+      setSavedFarmId(data.id);setProfileMessage("Farm profile saved to the database.");
+    }catch(error){setProfileMessage(error instanceof Error?error.message:"Could not save farm profile.");}
+    finally{setProfileBusy(false);}
+  }
+
+  async function loadWeather(){
+    if(!farm.district.trim()){setWeatherError("Enter a district first.");return;}
+    setWeatherBusy(true);setWeatherError("");
+    try{const response=await fetch(`${API}/api/v1/weather/current?district=${encodeURIComponent(farm.district)}&state=${encodeURIComponent(farm.state)}`);
+      const data=await response.json();if(!response.ok)throw new Error(data.detail||"Weather unavailable.");setWeather(data);
+    }catch(error){setWeatherError(error instanceof Error?error.message:"Weather service unavailable.");}
+    finally{setWeatherBusy(false);}
+  }
 
   const nav = [
     {id:"overview" as Tab,label:"Overview",icon:"home",group:"WORKSPACE"},
@@ -124,7 +157,7 @@ export default function Home() {
         <div><div className="brand-name">kisansetu<span>.</span></div><div className="brand-caption">FARM INTELLIGENCE</div></div>
         <button className="mobile-close" onClick={()=>setMobileOpen(false)} aria-label="Close menu"><Icon name="close"/></button>
       </div>
-      <div className="farm-switcher"><div className="farm-avatar">GF</div><div className="farm-meta"><strong>Greenfield Farm</strong><span><Icon name="pin"/> {farm.district || "Set your district"}</span></div><span className="switch-caret">⌄</span></div>
+      <div className="farm-switcher"><div className="farm-avatar">KS</div><div className="farm-meta"><strong>{farm.farmer_name || "My Farm"}</strong><span><Icon name="pin"/> {farm.district || "Set your district"}</span></div><span className="switch-caret">⌄</span></div>
       {["WORKSPACE","SUPPORT"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{nav.filter(n=>n.group===group).map(n=><button key={n.id} className={`nav-item ${tab===n.id?"active":""}`} onClick={()=>go(n.id)}><Icon name={n.icon}/><span>{n.label}</span>{n.id==="assistant"&&<i className="nav-dot"/>}</button>)}</div>)}
       <div className="sidebar-bottom">
         <div className="help-card"><div className="help-icon">✳</div><strong>Growing better, together.</strong><p>Clear information for confident farm decisions.</p><button onClick={()=>go("assistant")}>Talk to KisanSetu <Icon name="arrow"/></button></div>
@@ -136,7 +169,7 @@ export default function Home() {
       <header className="topbar">
         <button className="mobile-menu" onClick={()=>setMobileOpen(true)} aria-label="Open menu"><Icon name="menu"/></button>
         <div className="breadcrumb">Workspace <span>/</span> <strong>{pageTitle}</strong></div>
-        <div className="top-actions"><div className="season-pill"><span className="season-dot"/> {farm.season.toUpperCase()} SEASON</div><button className="top-icon" title="Help" onClick={()=>go("assistant")}>?</button><div className="top-avatar">AP</div></div>
+        <div className="top-actions"><div className="season-pill"><span className="season-dot"/> {farm.season.toUpperCase()} SEASON</div><button className="top-icon" title="Help" onClick={()=>go("assistant")}>?</button><div className="top-avatar">{(farm.farmer_name||"F").slice(0,1).toUpperCase()}</div></div>
       </header>
 
       <div className="content-wrap">
@@ -163,6 +196,7 @@ export default function Home() {
             </div>
             <aside className="overview-side">
               <div className="side-card season-card"><div className="side-card-head"><span>YOUR FARM PROFILE</span><button onClick={()=>go("crops")}>Edit</button></div><div className="profile-place"><div className="place-icon"><Icon name="pin"/></div><div><strong>{farm.district || "District not set"}</strong><span>{farm.state}</span></div></div><div className="profile-row"><span>Soil type</span><strong className="title-case">{farm.soil_type}</strong></div><div className="profile-row"><span>Water access</span><strong className="title-case">{farm.irrigation}</strong></div><div className="profile-row"><span>Growing season</span><strong className="title-case">{farm.season}</strong></div></div>
+              <div className="side-card weather-card"><div className="side-card-head"><span>LOCAL WEATHER</span><button onClick={loadWeather} disabled={weatherBusy}>{weatherBusy?"Loading…":"Refresh"}</button></div>{weather? <><div className="weather-location">{weather.location.name}, {weather.location.admin1||farm.state}</div><div className="weather-temp">{Math.round(weather.current.temperature_2m)}°<small>C</small></div><div className="weather-stats"><span>Humidity <b>{weather.current.relative_humidity_2m}%</b></span><span>Rain now <b>{weather.current.precipitation} mm</b></span><span>Wind <b>{weather.current.wind_speed_10m} km/h</b></span></div><div className="weather-days">{weather.daily.map((day:any)=><div key={day.date}><span>{new Date(day.date+"T00:00:00").toLocaleDateString("en-IN",{weekday:"short"})}</span><b>{Math.round(day.max_c)}° / {Math.round(day.min_c)}°</b><small>{day.rain_probability}% rain</small></div>)}</div><small className="weather-source">Live data · Open-Meteo · {new Date(weather.fetched_at).toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})}</small></>:<><p className="weather-empty">Fetch current conditions and a 3-day outlook for {farm.district}.</p><button className="weather-fetch" onClick={loadWeather} disabled={weatherBusy}>{weatherBusy?"Fetching forecast…":"Get local forecast"} <Icon name="arrow"/></button></>}{weatherError&&<p className="inline-error">{weatherError}</p>}</div>
               <div className="side-card advice-card"><div className="advice-mark">✳</div><div className="advice-label">A NOTE FROM KISANSETU</div><h3>Good decisions<br/>start with good data.</h3><p>A recent soil test can make crop and fertilizer planning more specific to your land.</p><button onClick={()=>go("assistant")}>Ask a question <Icon name="arrow"/></button></div>
               <div className="data-note"><span className="data-dot"/> <div><strong>Stay informed</strong><p>Recommendations are estimates. Confirm local practices with your Krishi Vigyan Kendra or agriculture officer.</p></div></div>
             </aside>
@@ -174,6 +208,7 @@ export default function Home() {
           <div className="tool-layout">
             <div className="form-panel"><div className="panel-heading"><span className="step-number">01</span><div><h2>Your field conditions</h2><p>Use the details for the plot you want to plan.</p></div></div>
               <div className="form-fields">
+                <Field label="Farmer / farm name"><input value={farm.farmer_name} onChange={e=>setFarmField("farmer_name",e.target.value)} placeholder="Your name or farm name"/></Field>
                 <Field label="Soil type"><select value={farm.soil_type} onChange={e=>setFarmField("soil_type",e.target.value)}>{["alluvial","black","red","laterite","sandy","loamy"].map(x=><option key={x}>{x}</option>)}</select></Field>
                 <Field label="Growing season"><select value={farm.season} onChange={e=>setFarmField("season",e.target.value)}><option value="kharif">Kharif · Monsoon</option><option value="rabi">Rabi · Winter</option><option value="zaid">Zaid · Summer</option></select></Field>
                 <Field label="Land available (acres)"><input type="number" min=".1" step=".1" value={farm.land_acres} onChange={e=>setFarmField("land_acres",e.target.value)}/></Field>
@@ -183,8 +218,10 @@ export default function Home() {
                 <Field label="State"><input value={farm.state} onChange={e=>setFarmField("state",e.target.value)}/></Field>
               </div>
               <button className="button-primary full-button" onClick={getCrops} disabled={cropBusy}>{cropBusy?"Assessing your field…":"Find suitable crops"} <Icon name="arrow"/></button>
+              <button type="button" className="button-outline full-button save-profile-button" onClick={saveFarmProfile} disabled={profileBusy}>{profileBusy?"Saving profile…":savedFarmId?"Update saved farm profile":"Save farm profile"}</button>
               {cropError&&<p className="inline-error">{cropError}</p>}
-              <div className="form-footnote"><Icon name="check"/> Your details stay in this session unless you save a farm profile.</div>
+              {profileMessage&&<p className={profileMessage.includes("saved")?"profile-success":"inline-error"}>{profileMessage}</p>}
+              <div className="form-footnote"><Icon name="check"/> {savedFarmId?"Your profile is saved in PostgreSQL.":"Save your profile to keep your farm details between visits."}</div>
             </div>
             <div className="results-panel"><div className="results-title"><div><div className="overline">YOUR RESULTS</div><h2>Recommended crops</h2></div><span className="result-count">{crops.length?`${crops.length} OPTIONS`:"AWAITING INPUT"}</span></div>
               {!crops.length&&!cropBusy&&<div className="empty-state"><div className="empty-illustration"><Icon name="sprout"/></div><h3>Your field, your possibilities.</h3><p>Run the assessment to see crop options ranked against the conditions you entered.</p></div>}

@@ -55,3 +55,27 @@ POST `/api/v1/simulator/compare`
   ]
 }
 ```
+
+## Save a farm profile
+
+POST `/api/v1/farms`
+
+```json
+{
+  "farmer_name": "Example Farm",
+  "state": "Uttar Pradesh",
+  "district": "Gautam Buddha Nagar",
+  "soil_type": "alluvial",
+  "land_acres": 2,
+  "budget_inr": 30000,
+  "irrigation": "assured"
+}
+```
+
+Use `GET /api/v1/farms/latest` to load the most recently saved profile and `PUT /api/v1/farms/{farm_id}` to update it.
+
+## Current weather and 3-day outlook
+
+GET `/api/v1/weather/current?district=Gautam%20Buddha%20Nagar&state=Uttar%20Pradesh`
+
+The response includes the geocoded location, current conditions, three daily summaries, provider attribution and fetch timestamp. Weather is sourced from Open-Meteo; it is not a crop-specific advisory.

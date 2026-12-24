@@ -15,3 +15,12 @@ def test_simulator_calculates_margin():
     ])
     result = compare_scenarios(request)
     assert result["total_estimated_margin_inr"] == 8000
+
+def test_simulator_flags_land_and_budget_overruns():
+    request = SimulatorRequest(total_land_acres=1, budget_inr=5000, scenarios=[
+        Scenario(crop="Wheat", area_acres=1.5, estimated_cost_per_acre=8000,
+                 estimated_revenue_per_acre=12000)
+    ])
+    result = compare_scenarios(request)
+    assert result["valid"] is False
+    assert len(result["validation_messages"]) == 2
