@@ -136,7 +136,7 @@ A general forecast is not an official crop-specific agrometeorological advisory.
            ▼           ▼
 ┌────────────────┐  ┌────────────────────┐
 │  PostgreSQL    │  │  Open-Meteo APIs   │
-│  Farm profiles │  │  Geocoding/Weather│
+│  Farm profiles │  │  Geocoding/Weather │
 └────────────────┘  └────────────────────┘
 ```
 
@@ -349,62 +349,6 @@ KisanSetu is an informational planning tool. Before acting on recommendations:
 3. Verify scheme eligibility, exclusions, documents and application dates through the official scheme portal or department.
 4. Treat simulator output as scenario arithmetic based on entered assumptions, not a forecast or promise of income.
 5. Treat weather information as a general forecast, not a crop-specific warning service.
-
-Do not use the current demo to make high-stakes crop-protection, pesticide, fertilizer-dosing or financial decisions without qualified local verification.
-
-## Known limitations and roadmap
-
-### Current limitations
-
-- No authentication, roles or per-farmer authorization.
-- Latest-profile workflow is not isolated by user account.
-- Crop compatibility and financial assumptions are illustrative, not district- and variety-validated.
-- Fertilizer output is an indicative nutrient overview, not a product-dose recommendation.
-- Scheme catalogue and matching rules are incomplete and illustrative.
-- Ask KisanSetu uses curated deterministic knowledge cards, not a live LLM/RAG pipeline.
-- Weather data is general forecast data, not a crop-specific agrometeorological advisory.
-- No live mandi-price integration.
-- Frontend and backend do not yet have a comprehensive end-to-end test suite.
-
-### Recommended next milestones
-
-1. Add authentication, farmer-level authorization, consent and privacy controls.
-2. Replace illustrative crop parameters with versioned, cited, district/season/variety-specific datasets reviewed by agricultural experts.
-3. Validate fertilizer logic with soil-test inputs and local agricultural university/KVK recommendations.
-4. Integrate official mandi data with commodity, variety, grade, market, timestamp and transport-cost context.
-5. Maintain a source URL, eligibility predicates, exclusions, geography and last-verified date for every government scheme.
-6. Build a cited agricultural knowledge base and evaluate retrieval quality before describing the assistant as RAG-powered.
-7. Add Hindi-first accessibility, voice input/output and low-connectivity support.
-8. Add API integration tests, frontend end-to-end tests, observability, rate limiting and deployment security.
-9. Conduct field validation with farmers and KVK/agronomy experts before any real-world rollout.
-
-## Contributing
-
-Contributions are welcome. A good contribution should:
-
-- Explain the user problem it addresses.
-- Include tests for changed backend logic.
-- Preserve source attribution and units for external data.
-- Avoid turning illustrative assumptions into claims of verified agricultural advice.
-- Update documentation when an endpoint, workflow or limitation changes.
-
-Suggested workflow:
-
-```bash
-git checkout -b feature/your-change
-# Make and test your changes
-git add .
-git commit -m "Add: describe your change"
-git push -u origin feature/your-change
-```
-
-Then open a pull request against the default branch.
-
-## License
-
-No license has been specified yet. Until a license is added, do not assume that this repository grants permission to reuse, redistribute or commercially exploit its code. Add a `LICENSE` file before publishing an explicit open-source license.
-
----
 
 <div align="center">
 
