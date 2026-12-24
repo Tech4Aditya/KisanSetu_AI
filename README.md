@@ -28,15 +28,15 @@ The screenshots below are from the current KisanSetu interface.
 
 | Overview | Crop planner |
 |---|---|
-| ![KisanSetu overview](![alt text](image.png)) | ![KisanSetu crop planner](![alt text](image-4.png)) |
+| ![KisanSetu overview](image.png) | ![KisanSetu crop planner](image-4.png) |
 
 | Fertilizer plan | Government schemes |
 |---|---|
-| ![KisanSetu fertilizer plan](![alt text](image-2.png)) | ![KisanSetu government schemes](![alt text](image-3.png)) |
+| ![KisanSetu fertilizer plan](image-2.png) | ![KisanSetu government schemes](image-3.png) |
 
 ### Ask KisanSetu
 
-![Ask KisanSetu advisor](![alt text](image-5.png))
+![Ask KisanSetu advisor](image-5.png)
 
 ## Core modules
 
