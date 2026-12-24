@@ -3,7 +3,11 @@
 import { useEffect, useMemo, useState } from "react";
 
 const API = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
-type Tab = "overview" | "crops" | "fertilizer" | "simulator" | "schemes" | "assistant";
+const apiFetch = (url:string, init:RequestInit = {}) => {
+ const headers = new Headers(init.headers || {}); const token = typeof window !== "undefined" ? localStorage.getItem("kisansetu_token") : null;
+ if(token) headers.set("Authorization", `Bearer ${token}`); return fetch(url,{...init,headers});
+};
+type Tab = "overview" | "crops" | "fertilizer" | "simulator" | "market" | "schemes" | "assistant";
 type Crop = {
   crop: string; score: number; estimated_cost_inr: number; estimated_revenue_inr: number;
   estimated_gross_margin_inr: number; risk: string; water_need: string; reasons: string[];
@@ -32,6 +36,9 @@ function Icon({name}:{name:string}) {
 }
 
 export default function Home() {
+  const [token,setToken]=useState(""); const [authMode,setAuthMode]=useState<"register"|"login">("register");
+  const [authEmail,setAuthEmail]=useState(""); const [authPassword,setAuthPassword]=useState("");
+  const [authError,setAuthError]=useState(""); const [authBusy,setAuthBusy]=useState(false); const [consentAccepted,setConsentAccepted]=useState(false);
   const [tab,setTab] = useState<Tab>("overview");
   const [farm,setFarm] = useState(initialFarm);
   const [crops,setCrops] = useState<Crop[]>([]);
@@ -39,6 +46,8 @@ export default function Home() {
   const [cropError,setCropError] = useState("");
   const [fertCrop,setFertCrop] = useState("wheat");
   const [fertArea,setFertArea] = useState("2");
+  const [soilTest,setSoilTest]=useState(false);
+  const [soilN,setSoilN]=useState("40"); const [soilP,setSoilP]=useState("20"); const [soilK,setSoilK]=useState("20");
   const [fertResult,setFertResult] = useState<any>(null);
   const [fertBusy,setFertBusy] = useState(false);
   const [simRows,setSimRows] = useState([{crop:"Wheat",area:"1",cost:"12500",revenue:"23500",risk:"medium"},{crop:"Mustard",area:"1",cost:"8000",revenue:"17000",risk:"low"}]);
@@ -59,19 +68,26 @@ export default function Home() {
   const [weather,setWeather] = useState<any>(null);
   const [weatherBusy,setWeatherBusy] = useState(false);
   const [weatherError,setWeatherError] = useState("");
+  const [marketCommodity,setMarketCommodity]=useState("Wheat");
+  const [marketState,setMarketState]=useState("Uttar Pradesh");
+  const [marketRows,setMarketRows]=useState<any[]>([]);
+  const [marketError,setMarketError]=useState("");
+  const [marketBusy,setMarketBusy]=useState(false);
+  const [speechLang,setSpeechLang]=useState("hi-IN");
+  const [listening,setListening]=useState(false);
 
-  useEffect(()=>{
-    fetch(`${API}/api/v1/farms/latest`).then(r=>r.ok?r.json():null).then(data=>{
-      if(data?.id){setSavedFarmId(data.id);setFarm(old=>({...old,...data,land_acres:String(data.land_acres),budget_inr:String(data.budget_inr)}));}
-    }).catch(()=>{});
-  },[]);
+  useEffect(()=>{ const saved=localStorage.getItem("kisansetu_token"); if(saved) setToken(saved); },[]);
+  useEffect(()=>{ if(!token)return; apiFetch(`${API}/api/v1/farms/latest`).then(r=>{if(r.status===401){signOut();return null;}return r.ok?r.json():null;}).then(data=>{if(data?.id){setSavedFarmId(data.id);setFarm(old=>({...old,...data,land_acres:String(data.land_acres),budget_inr:String(data.budget_inr)}));}}).catch(()=>{}); },[token]);
+  async function submitAuth(e:React.FormEvent){e.preventDefault();setAuthBusy(true);setAuthError("");try{const r=await fetch(`${API}/api/v1/auth/${authMode}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:authEmail,password:authPassword,consent:authMode==="register"?consentAccepted:undefined})});const d=await r.json();if(!r.ok)throw new Error(d.detail||"Authentication failed.");localStorage.setItem("kisansetu_token",d.access_token);setToken(d.access_token);setAuthPassword("");}catch(e){setAuthError(e instanceof Error?e.message:"Authentication failed.");}finally{setAuthBusy(false);}}
+  function signOut(){localStorage.removeItem("kisansetu_token");setToken("");setSavedFarmId(null);setFarm(initialFarm);}
+
 
   async function saveFarmProfile(){
     setProfileBusy(true);setProfileMessage("");
     const payload={...farm,land_acres:Number(farm.land_acres),budget_inr:Number(farm.budget_inr)};
     try{
       const url=savedFarmId?`${API}/api/v1/farms/${savedFarmId}`:`${API}/api/v1/farms`;
-      const response=await fetch(url,{method:savedFarmId?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+      const response=await apiFetch(url,{method:savedFarmId?"PUT":"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
       const data=await response.json();if(!response.ok)throw new Error(data.detail||"Could not save farm profile.");
       setSavedFarmId(data.id);setProfileMessage("Farm profile saved to the database.");
     }catch(error){setProfileMessage(error instanceof Error?error.message:"Could not save farm profile.");}
@@ -81,7 +97,7 @@ export default function Home() {
   async function loadWeather(){
     if(!farm.district.trim()){setWeatherError("Enter a district first.");return;}
     setWeatherBusy(true);setWeatherError("");
-    try{const response=await fetch(`${API}/api/v1/weather/current?district=${encodeURIComponent(farm.district)}&state=${encodeURIComponent(farm.state)}`);
+    try{const response=await apiFetch(`${API}/api/v1/weather/current?district=${encodeURIComponent(farm.district)}&state=${encodeURIComponent(farm.state)}`);
       const data=await response.json();if(!response.ok)throw new Error(data.detail||"Weather unavailable.");setWeather(data);
     }catch(error){setWeatherError(error instanceof Error?error.message:"Weather service unavailable.");}
     finally{setWeatherBusy(false);}
@@ -92,6 +108,7 @@ export default function Home() {
     {id:"crops" as Tab,label:"Crop planner",icon:"sprout",group:"WORKSPACE"},
     {id:"fertilizer" as Tab,label:"Fertilizer plan",icon:"flask",group:"WORKSPACE"},
     {id:"simulator" as Tab,label:"Farm simulator",icon:"chart",group:"WORKSPACE"},
+    {id:"market" as Tab,label:"Mandi prices",icon:"chart",group:"WORKSPACE"},
     {id:"schemes" as Tab,label:"Schemes",icon:"bank",group:"SUPPORT"},
     {id:"assistant" as Tab,label:"Ask KisanSetu",icon:"chat",group:"SUPPORT"}
   ];
@@ -99,7 +116,7 @@ export default function Home() {
   async function getCrops() {
     setCropBusy(true); setCropError("");
     try {
-      const r = await fetch(`${API}/api/v1/recommendations/crops`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...farm,land_acres:Number(farm.land_acres),budget_inr:Number(farm.budget_inr),district:farm.district||"Unspecified"})});
+      const r = await apiFetch(`${API}/api/v1/recommendations/crops`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...farm,land_acres:Number(farm.land_acres),budget_inr:Number(farm.budget_inr),district:farm.district||"Unspecified"})});
       const d = await r.json(); if(!r.ok) throw new Error(d.detail ? JSON.stringify(d.detail) : "Could not calculate crop options.");
       setCrops(d.recommendations || []);
     } catch(e) { setCropError(e instanceof Error ? e.message : "Could not reach the service."); }
@@ -109,7 +126,7 @@ export default function Home() {
   async function getFertilizer(e:React.FormEvent) {
     e.preventDefault(); setFertBusy(true); setFertResult(null);
     try {
-      const r=await fetch(`${API}/api/v1/recommendations/fertilizer`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({crop:fertCrop,land_acres:Number(fertArea),soil_test_available:false})});
+      const r=await apiFetch(`${API}/api/v1/recommendations/fertilizer`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({crop:fertCrop,land_acres:Number(fertArea),soil_test_available:soilTest,nitrogen_kg_per_acre:soilTest?Number(soilN):null,phosphorus_kg_per_acre:soilTest?Number(soilP):null,potassium_kg_per_acre:soilTest?Number(soilK):null})});
       const d=await r.json(); if(!r.ok) throw new Error(d.detail||"Unable to calculate plan."); setFertResult(d);
     } catch(e) { setFertResult({error:e instanceof Error?e.message:"Service unavailable"}); }
     finally { setFertBusy(false); }
@@ -118,15 +135,25 @@ export default function Home() {
   async function runSimulator(e:React.FormEvent) {
     e.preventDefault(); setSimError(""); setSimResult(null);
     try {
-      const r=await fetch(`${API}/api/v1/simulator/compare`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({total_land_acres:Number(farm.land_acres),budget_inr:Number(farm.budget_inr),scenarios:simRows.map(x=>({crop:x.crop,area_acres:Number(x.area),estimated_cost_per_acre:Number(x.cost),estimated_revenue_per_acre:Number(x.revenue),risk:x.risk}))})});
+      const r=await apiFetch(`${API}/api/v1/simulator/compare`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({total_land_acres:Number(farm.land_acres),budget_inr:Number(farm.budget_inr),scenarios:simRows.map(x=>({crop:x.crop,area_acres:Number(x.area),estimated_cost_per_acre:Number(x.cost),estimated_revenue_per_acre:Number(x.revenue),risk:x.risk}))})});
       const d=await r.json(); if(!r.ok) throw new Error(d.detail?.validation_messages?.join(" ")||"Check land and budget values."); setSimResult(d);
     } catch(e) {setSimError(e instanceof Error?e.message:"Could not calculate scenarios.");}
+  }
+
+  async function getMarketPrices(e:React.FormEvent){e.preventDefault();setMarketBusy(true);setMarketError("");setMarketRows([]);try{const url=`${API}/api/v1/market/mandi?state=${encodeURIComponent(marketState)}&commodity=${encodeURIComponent(marketCommodity)}`;const r=await apiFetch(url);const d=await r.json();if(!r.ok)throw new Error(d.detail||"Market data unavailable.");setMarketRows(d.records||[]);}catch(e){setMarketError(e instanceof Error?e.message:"Could not fetch mandi records.");}finally{setMarketBusy(false);}}
+
+  function startVoiceInput(){
+    const w=window as any; const Recognition=w.SpeechRecognition||w.webkitSpeechRecognition;
+    if(!Recognition){setChatInput("Voice input is not supported in this browser.");return;}
+    const recognition=new Recognition();recognition.lang=speechLang;recognition.interimResults=false;recognition.maxAlternatives=1;
+    recognition.onresult=(event:any)=>{setChatInput(old=>`${old}${old?" ":""}${event.results[0][0].transcript}`);setListening(false);};
+    recognition.onerror=()=>setListening(false);recognition.onend=()=>setListening(false);setListening(true);recognition.start();
   }
 
   async function getSchemes() {
     setSchemeBusy(true);setSchemeError("");
     try {
-      const r=await fetch(`${API}/api/v1/schemes/match`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state:farm.state,land_acres:Number(farm.land_acres),farmer_category:"small_marginal",owns_land:true})});
+      const r=await apiFetch(`${API}/api/v1/schemes/match`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({state:farm.state,land_acres:Number(farm.land_acres),farmer_category:"small_marginal",owns_land:true})});
       const d=await r.json();if(!r.ok)throw new Error("Could not check schemes.");setSchemeResult(d.matches||[]);
     } catch(e){setSchemeError(e instanceof Error?e.message:"Service unavailable.");}
     finally{setSchemeBusy(false);}
@@ -136,7 +163,7 @@ export default function Home() {
     e.preventDefault(); const question=chatInput.trim(); if(!question||chatBusy)return;
     setMessages(old=>[...old,{role:"user",text:question}]);setChatInput("");setChatBusy(true);
     try {
-      const r=await fetch(`${API}/api/v1/assistant/ask`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question,context:{soil_type:farm.soil_type,season:farm.season,state:farm.state,district:farm.district}})});
+      const r=await apiFetch(`${API}/api/v1/assistant/ask`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({question,context:{soil_type:farm.soil_type,season:farm.season,state:farm.state,district:farm.district}})});
       const d=await r.json();if(!r.ok)throw new Error("Could not get an answer.");
       setMessages(old=>[...old,{role:"assistant",text:d.answer}]);
     } catch {
@@ -150,6 +177,8 @@ export default function Home() {
   const pageTitle = nav.find(x=>x.id===tab)?.label || "Overview";
   const totalFarmBudget = useMemo(()=>Number(farm.budget_inr)||0,[farm.budget_inr]);
 
+  if(!token) return <div className="auth-screen"><div className="auth-card"><div className="brand-lockup"><div className="brand-mark"><Icon name="leaf"/></div><div><div className="brand-name">kisansetu<span>.</span></div><div className="brand-caption">FARM INTELLIGENCE · AGILE</div></div></div><div className="overline">YOUR FARM WORKSPACE</div><h1>{authMode==="register"?"Create your farm account.":"Welcome back."}</h1><p>Your farm profile stays associated with your account.</p><form onSubmit={submitAuth}><Field label="Email address"><input type="email" required value={authEmail} onChange={e=>setAuthEmail(e.target.value)} autoComplete="email" placeholder="you@example.com"/></Field><Field label="Password"><input type="password" required minLength={authMode==="register"?10:1} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} autoComplete={authMode==="register"?"new-password":"current-password"} placeholder={authMode==="register"?"At least 10 characters":"Your password"}/></Field>{authMode==="register"&&<label className="consent-row"><input type="checkbox" checked={consentAccepted} onChange={e=>setConsentAccepted(e.target.checked)} required/><span>I agree to the <a href="/privacy">privacy notice</a> and understand this is an MVP farm-planning tool.</span></label>}<button className="button-primary" disabled={authBusy||(authMode==="register"&&!consentAccepted)}>{authBusy?"Please wait…":authMode==="register"?"Create account":"Sign in"} <Icon name="arrow"/></button>{authError&&<p className="inline-error">{authError}</p>}</form><button className="auth-switch" onClick={()=>{setAuthMode(authMode==="register"?"login":"register");setAuthError("");}}>{authMode==="register"?"Already registered? Sign in":"New to KisanSetu? Create an account"}</button><div className="auth-foot">AGILE · KisanSetu · Farm workspace</div></div></div>;
+
   return <div className="app-shell">
     <aside className={`sidebar ${mobileOpen?"sidebar-open":""}`}>
       <div className="brand-lockup">
@@ -161,7 +190,7 @@ export default function Home() {
       {["WORKSPACE","SUPPORT"].map(group=><div className="nav-group" key={group}><div className="nav-label">{group}</div>{nav.filter(n=>n.group===group).map(n=><button key={n.id} className={`nav-item ${tab===n.id?"active":""}`} onClick={()=>go(n.id)}><Icon name={n.icon}/><span>{n.label}</span>{n.id==="assistant"&&<i className="nav-dot"/>}</button>)}</div>)}
       <div className="sidebar-bottom">
         <div className="help-card"><div className="help-icon">✳</div><strong>Growing better, together.</strong><p>Clear information for confident farm decisions.</p><button onClick={()=>go("assistant")}>Talk to KisanSetu <Icon name="arrow"/></button></div>
-        <div className="profile-mini"><div className="profile-avatar">AP</div><div><strong>Farm manager</strong><span>Personal workspace</span></div><span className="profile-more">•••</span></div>
+        <div className="profile-mini"><div className="profile-avatar">AP</div><div><strong>Farm manager</strong><span>Personal workspace</span></div><button className="profile-more" onClick={signOut} title="Sign out">Sign out</button></div>
       </div>
     </aside>
 
@@ -234,7 +263,7 @@ export default function Home() {
 
         {tab==="fertilizer" && <section>
           <div className="page-intro compact"><div><div className="overline">FIELD PLANNING <span>·</span> INPUT MANAGEMENT</div><h1>Plan your <em>nutrients.</em></h1><p>Get an indicative nutrient overview for the crop and area you select.</p></div></div>
-          <div className="single-tool"><div className="form-panel"><div className="panel-heading"><span className="step-number">02</span><div><h2>Build a nutrient overview</h2><p>Choose a crop and enter the area you’re cultivating.</p></div></div><form onSubmit={getFertilizer}><div className="form-fields two"><Field label="Crop"><select value={fertCrop} onChange={e=>setFertCrop(e.target.value)}>{["wheat","paddy","maize","mustard","bajra","moong"].map(x=><option key={x} value={x}>{x[0].toUpperCase()+x.slice(1)}</option>)}</select></Field><Field label="Cultivated area (acres)"><input type="number" min=".1" step=".1" value={fertArea} onChange={e=>setFertArea(e.target.value)}/></Field></div><button className="button-primary" disabled={fertBusy}>{fertBusy?"Preparing plan…":"Calculate nutrient overview"} <Icon name="arrow"/></button></form></div>
+          <div className="single-tool"><div className="form-panel"><div className="panel-heading"><span className="step-number">02</span><div><h2>Build a nutrient overview</h2><p>Choose a crop and enter the area you’re cultivating.</p></div></div><form onSubmit={getFertilizer}><div className="form-fields two"><Field label="Crop"><select value={fertCrop} onChange={e=>setFertCrop(e.target.value)}>{["wheat","paddy","maize","mustard","bajra","moong"].map(x=><option key={x} value={x}>{x[0].toUpperCase()+x.slice(1)}</option>)}</select></Field><Field label="Cultivated area (acres)"><input type="number" min=".1" step=".1" value={fertArea} onChange={e=>setFertArea(e.target.value)}/></Field></div><label className="soil-test-toggle"><input type="checkbox" checked={soilTest} onChange={e=>setSoilTest(e.target.checked)}/> I have a soil-test report with nutrient recommendations</label>{soilTest&&<div className="form-fields three"><Field label="Nitrogen kg/acre"><input type="number" min="0" step=".1" value={soilN} onChange={e=>setSoilN(e.target.value)}/></Field><Field label="Phosphorus kg/acre"><input type="number" min="0" step=".1" value={soilP} onChange={e=>setSoilP(e.target.value)}/></Field><Field label="Potassium kg/acre"><input type="number" min="0" step=".1" value={soilK} onChange={e=>setSoilK(e.target.value)}/></Field></div>}<button className="button-primary" disabled={fertBusy}>{fertBusy?"Preparing plan…":"Calculate nutrient overview"} <Icon name="arrow"/></button></form></div>
           {fertResult&&!fertResult.error&&<div className="nutrient-result"><div className="overline">INDICATIVE NUTRIENT TOTALS</div><h2>{fertResult.crop} <span>· {fertResult.area_acres} acres</span></h2><div className="nutrient-grid">{Object.entries(fertResult.indicative_nutrient_totals_kg||{}).map(([k,v])=><div className="nutrient-card" key={k}><span>{k.toUpperCase()}</span><strong>{String(v)} <small>kg</small></strong></div>)}</div><div className="notice-box">{fertResult.note}</div></div>}
           {fertResult?.error&&<p className="inline-error">{fertResult.error}</p>}</div>
         </section>}
@@ -246,6 +275,14 @@ export default function Home() {
             {simRows.map((row,i)=><div className="scenario-editor" key={i}><div className="scenario-label"><strong>Scenario {i+1}</strong>{simRows.length>1&&<button type="button" onClick={()=>setSimRows(old=>old.filter((_,j)=>j!==i))}>Remove</button>}</div><div className="form-fields two"><Field label="Crop"><input value={row.crop} onChange={e=>setSimRows(old=>old.map((x,j)=>i===j?{...x,crop:e.target.value}:x))}/></Field><Field label="Area (acres)"><input type="number" min=".1" step=".1" value={row.area} onChange={e=>setSimRows(old=>old.map((x,j)=>i===j?{...x,area:e.target.value}:x))}/></Field><Field label="Cost / acre (₹)"><input type="number" min="1" value={row.cost} onChange={e=>setSimRows(old=>old.map((x,j)=>i===j?{...x,cost:e.target.value}:x))}/></Field><Field label="Revenue / acre (₹)"><input type="number" min="1" value={row.revenue} onChange={e=>setSimRows(old=>old.map((x,j)=>i===j?{...x,revenue:e.target.value}:x))}/></Field></div></div>)}
             <div className="sim-actions"><button type="button" className="button-outline" onClick={()=>setSimRows(old=>old.length<5?[...old,{crop:"New crop",area:"0.5",cost:"8000",revenue:"14000",risk:"medium"}]:old)}>+ Add crop</button><button className="button-primary">Compare plans <Icon name="arrow"/></button></div>{simError&&<p className="inline-error">{simError}</p>}
           </form><div className="sim-output">{!simResult?<div className="empty-state"><div className="empty-illustration"><Icon name="chart"/></div><h3>Your comparison will appear here.</h3><p>Add the costs and expected revenue for each crop, then compare the combined plan.</p></div>:<><div className="overline">COMBINED PLAN</div><h2>Estimated outcome</h2><div className="big-number">{inr(simResult.total_estimated_margin_inr)}</div><span className="muted-label">Estimated gross margin</span><div className="sim-summary"><div><span>Total cost</span><strong>{inr(simResult.total_cost_inr)}</strong></div><div><span>Potential revenue</span><strong>{inr(simResult.total_estimated_revenue_inr)}</strong></div><div><span>Land allocated</span><strong>{simResult.total_area_acres} acres</strong></div></div><div className="scenario-breakdown">{simResult.scenarios.map((s:any)=><div key={s.crop}><span>{s.crop} <small>{s.area_acres} acres</small></span><strong>{inr(s.estimated_margin_inr)}</strong></div>)}</div><div className="notice-box">{simResult.disclaimer}</div></>}</div></div>
+        </section>}
+
+        {tab==="market" && <section>
+          <div className="page-intro compact"><div><div className="overline">MARKET INTELLIGENCE · GOVERNMENT DATA</div><h1>Know the <em>market pulse.</em></h1><p>Look up reported mandi observations for a commodity and state.</p></div></div>
+          <form className="form-panel market-form" onSubmit={getMarketPrices}><div className="form-fields two"><Field label="Commodity"><select value={marketCommodity} onChange={e=>setMarketCommodity(e.target.value)}>{["Wheat","Rice","Paddy","Maize","Mustard","Potato","Onion","Tomato","Gram","Soyabean"].map(x=><option key={x}>{x}</option>)}</select></Field><Field label="State"><input value={marketState} onChange={e=>setMarketState(e.target.value)} required/></Field></div><button className="button-primary" disabled={marketBusy}>{marketBusy?"Fetching observations…":"Fetch mandi prices"} <Icon name="arrow"/></button></form>
+          {marketError&&<div className="notice-box market-notice">{marketError}<br/><small>Live feed requires a data.gov.in API key configured on the backend. This screen will not substitute sample prices.</small></div>}
+          {marketRows.length>0&&<div className="market-results"><div className="section-heading"><div><h2>Reported market observations</h2><p>Check date, variety, grade and market before comparing prices.</p></div><span className="scheme-tag">LIVE SOURCE</span></div><div className="market-table-wrap"><table className="market-table"><thead><tr><th>Market</th><th>Commodity</th><th>Variety</th><th>Min price</th><th>Max price</th><th>Modal price</th><th>Date</th></tr></thead><tbody>{marketRows.map((row:any,i)=><tr key={i}><td>{row.market||row.market_name||"—"}</td><td>{row.commodity||marketCommodity}</td><td>{row.variety||"—"}</td><td>₹{row.min_price??"—"}</td><td>₹{row.max_price??"—"}</td><td><strong>₹{row.modal_price??"—"}</strong></td><td>{row.arrival_date||row.date||"—"}</td></tr>)}</tbody></table></div><div className="notice-box">Source: AGMARKNET via data.gov.in. Observed mandi prices are not guaranteed farm-gate prices. Account for quality, transport and local fees.</div></div>}
+          {!marketRows.length&&!marketError&&<div className="empty-state large-empty"><div className="empty-illustration"><Icon name="chart"/></div><h3>Compare reported mandi prices.</h3><p>Choose a commodity and state. The application will fetch government records when the API key is configured.</p></div>}
         </section>}
 
         {tab==="schemes" && <section>
@@ -260,7 +297,7 @@ export default function Home() {
         {tab==="assistant" && <section>
           <div className="page-intro compact"><div><div className="overline">KISANSETU SUPPORT <span>·</span> FARMING GUIDANCE</div><h1>A little help, <em>when you need it.</em></h1><p>Ask practical questions about crop planning, inputs and farmer support.</p></div></div>
           <div className="chat-layout"><div className="chat-context"><div className="assistant-avatar">✳</div><div className="overline">KISANSETU ADVISOR</div><h2>Grounded in your farm context.</h2><p>Your selected soil, season and location are included when you ask a question.</p><div className="context-chip"><span>SOIL</span><strong className="title-case">{farm.soil_type}</strong></div><div className="context-chip"><span>SEASON</span><strong className="title-case">{farm.season}</strong></div><div className="context-chip"><span>LOCATION</span><strong>{farm.district || farm.state}</strong></div><div className="chat-disclaimer">For high-stakes crop protection or fertilizer decisions, confirm with a qualified local agricultural expert.</div></div>
-            <div className="chat-panel"><div className="chat-head"><div className="assistant-mini">✳</div><div><strong>KisanSetu Advisor</strong><span><i/> Ready to help</span></div><span className="chat-lang">EN / HI</span></div><div className="chat-messages">{messages.map((m,i)=><div className={`message ${m.role}`} key={i}><div className="message-avatar">{m.role==="assistant"?"✳":"AP"}</div><div className="message-bubble">{m.text}</div></div>)}{chatBusy&&<div className="typing">KisanSetu is thinking…</div>}</div><form className="chat-compose" onSubmit={sendMessage}><input value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="Ask about your farm…" aria-label="Your question"/><button disabled={chatBusy||!chatInput.trim()} aria-label="Send message"><Icon name="arrow"/></button></form><div className="chat-foot">Answers are informational. Check official and local guidance before acting.</div></div></div>
+            <div className="chat-panel"><div className="chat-head"><div className="assistant-mini">✳</div><div><strong>KisanSetu Advisor</strong><span><i/> Ready to help</span></div><span className="chat-lang">EN / HI</span></div><div className="chat-messages">{messages.map((m,i)=><div className={`message ${m.role}`} key={i}><div className="message-avatar">{m.role==="assistant"?"✳":"AP"}</div><div className="message-bubble">{m.text}</div></div>)}{chatBusy&&<div className="typing">KisanSetu is thinking…</div>}</div><form className="chat-compose" onSubmit={sendMessage}><select className="speech-language" aria-label="Voice language" value={speechLang} onChange={e=>setSpeechLang(e.target.value)}><option value="hi-IN">HI</option><option value="en-IN">EN</option></select><button type="button" className="voice-button" onClick={startVoiceInput} title="Speak your question">{listening?"Listening…":"Mic"}</button><input value={chatInput} onChange={e=>setChatInput(e.target.value)} placeholder="Ask about your farm…" aria-label="Your question"/><button disabled={chatBusy||!chatInput.trim()} aria-label="Send message"><Icon name="arrow"/></button></form><div className="chat-foot">Answers are informational. Check official and local guidance before acting.</div></div></div>
         </section>}
         <footer className="app-footer"><span>kisansetu<span className="footer-dot">.</span> <small>Thoughtful tools for better farming decisions.</small></span><span>Built around the farmer, always.</span></footer>
       </div>

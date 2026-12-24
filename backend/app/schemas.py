@@ -57,3 +57,13 @@ class SchemeRequest(BaseModel):
 class AssistantRequest(BaseModel):
     question: str = Field(min_length=2, max_length=1200)
     context: dict = {}
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=10, max_length=128)
+    consent: bool = False
+
+class LoginRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=255)
+    password: str = Field(min_length=1, max_length=128)

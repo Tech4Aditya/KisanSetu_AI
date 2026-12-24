@@ -1,17 +1,45 @@
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Header
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from urllib.parse import quote
 from urllib.request import Request, urlopen
 import json
 import os
+import secrets
+from jose import jwt, JWTError
+from pwdlib import PasswordHash
 from .database import Base, engine, get_db
 from . import models
-from .schemas import FarmInput, CropRequest, FertilizerRequest, SimulatorRequest, SchemeRequest, AssistantRequest
+from .schemas import FarmInput, CropRequest, FertilizerRequest, SimulatorRequest, SchemeRequest, AssistantRequest, RegisterRequest, LoginRequest
 from .engines import recommend_crops, fertilizer_plan, compare_scenarios, match_schemes
 
 Base.metadata.create_all(bind=engine)
+# Lightweight forward migration for databases created by the earlier demo.
+from sqlalchemy import inspect, text
+try:
+    if "farms" in inspect(engine).get_table_names():
+        cols = {c["name"] for c in inspect(engine).get_columns("farms")}
+        if "user_id" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE farms ADD COLUMN user_id INTEGER REFERENCES users(id)"))
+    if "users" in inspect(engine).get_table_names():
+        user_cols = {c["name"] for c in inspect(engine).get_columns("users")}
+        if "consent_at" not in user_cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE users ADD COLUMN consent_at TIMESTAMP NULL"))
+except Exception:
+    # Startup health remains visible; deployment logs will show migration failures.
+    raise
+
+JWT_SECRET = os.getenv("JWT_SECRET", "")
+if len(JWT_SECRET) < 32 and os.getenv("ENVIRONMENT", "development") == "production":
+    raise RuntimeError("JWT_SECRET must be at least 32 characters in production")
+if not JWT_SECRET:
+    JWT_SECRET = secrets.token_urlsafe(48)
+JWT_ALGORITHM = "HS256"
+TOKEN_MINUTES = int(os.getenv("TOKEN_EXPIRE_MINUTES", "10080"))
+password_hasher = PasswordHash.recommended()
 app = FastAPI(title="KisanSetu AI API", version="0.1.0",
               description="Explainable farm decision-support prototype. Demo data is clearly labelled.")
 origins = os.getenv("CORS_ORIGINS", "http://localhost:3000").split(",")
@@ -20,7 +48,48 @@ app.add_middleware(CORSMiddleware, allow_origins=origins, allow_credentials=True
 
 @app.get("/health")
 def health():
-    return {"status":"ok","service":"kisansetu-api"}
+    return {"status":"ok","service":"kisansetu-api","environment":os.getenv("ENVIRONMENT", "development")}
+
+def issue_token(user_id: int):
+    expires = datetime.now(timezone.utc) + timedelta(minutes=TOKEN_MINUTES)
+    return jwt.encode({"sub": str(user_id), "exp": expires}, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+def current_user(authorization: str | None = Header(default=None), db: Session = Depends(get_db)):
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Sign in to access your farm workspace.")
+    try:
+        payload = jwt.decode(authorization[7:], JWT_SECRET, algorithms=[JWT_ALGORITHM])
+        user_id = int(payload.get("sub", "0"))
+    except (JWTError, ValueError):
+        raise HTTPException(status_code=401, detail="Session is invalid or expired. Sign in again.")
+    user = db.query(models.User).filter(models.User.id == user_id).first()
+    if not user:
+        raise HTTPException(status_code=401, detail="Account not found. Sign in again.")
+    return user
+
+@app.post("/api/v1/auth/register")
+def register(payload: RegisterRequest, db: Session = Depends(get_db)):
+    email = payload.email.strip().lower()
+    if not payload.consent:
+        raise HTTPException(status_code=422, detail="Please accept the privacy notice to create an account.")
+    if "@" not in email or email.startswith("@") or email.endswith("@"):
+        raise HTTPException(status_code=422, detail="Enter a valid email address.")
+    if db.query(models.User).filter(models.User.email == email).first():
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    user = models.User(email=email, password_hash=password_hasher.hash(payload.password), consent_at=datetime.utcnow())
+    db.add(user); db.commit(); db.refresh(user)
+    return {"access_token": issue_token(user.id), "token_type": "bearer", "email": user.email}
+
+@app.post("/api/v1/auth/login")
+def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    user = db.query(models.User).filter(models.User.email == payload.email.strip().lower()).first()
+    if not user or not password_hasher.verify(payload.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Email or password is incorrect.")
+    return {"access_token": issue_token(user.id), "token_type": "bearer", "email": user.email}
+
+@app.get("/api/v1/auth/me")
+def me(user: models.User = Depends(current_user)):
+    return {"id": user.id, "email": user.email}
 
 def serialize_farm(farm):
     return {"id": farm.id, "farmer_name": farm.farmer_name, "state": farm.state,
@@ -30,19 +99,19 @@ def serialize_farm(farm):
             "created_at": farm.created_at.isoformat() if farm.created_at else None}
 
 @app.post("/api/v1/farms")
-def create_farm(payload: FarmInput, db: Session = Depends(get_db)):
-    farm = models.Farm(**payload.model_dump())
+def create_farm(payload: FarmInput, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    farm = models.Farm(**payload.model_dump(), user_id=user.id)
     db.add(farm); db.commit(); db.refresh(farm)
     return serialize_farm(farm)
 
 @app.get("/api/v1/farms/latest")
-def latest_farm(db: Session = Depends(get_db)):
-    farm = db.query(models.Farm).order_by(models.Farm.created_at.desc(), models.Farm.id.desc()).first()
+def latest_farm(db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    farm = db.query(models.Farm).filter(models.Farm.user_id == user.id).order_by(models.Farm.created_at.desc(), models.Farm.id.desc()).first()
     return serialize_farm(farm) if farm else None
 
 @app.put("/api/v1/farms/{farm_id}")
-def update_farm(farm_id: int, payload: FarmInput, db: Session = Depends(get_db)):
-    farm = db.query(models.Farm).filter(models.Farm.id == farm_id).first()
+def update_farm(farm_id: int, payload: FarmInput, db: Session = Depends(get_db), user: models.User = Depends(current_user)):
+    farm = db.query(models.Farm).filter(models.Farm.id == farm_id, models.Farm.user_id == user.id).first()
     if farm is None:
         raise HTTPException(status_code=404, detail="Farm profile not found")
     for key, value in payload.model_dump().items():
@@ -51,7 +120,7 @@ def update_farm(farm_id: int, payload: FarmInput, db: Session = Depends(get_db))
     return serialize_farm(farm)
 
 @app.get("/api/v1/weather/current")
-def current_weather(district: str, state: str = "Uttar Pradesh"):
+def current_weather(district: str, state: str = "Uttar Pradesh", user: models.User = Depends(current_user)):
     """Fetch current conditions and a short forecast from Open-Meteo (no API key)."""
     query = quote(district)
     headers = {"User-Agent": "KisanSetu/1.0 (farm-planning demo)"}
@@ -90,26 +159,61 @@ def current_weather(district: str, state: str = "Uttar Pradesh"):
         raise HTTPException(status_code=503, detail="Weather service is temporarily unavailable. Try again later.") from exc
 
 @app.post("/api/v1/recommendations/crops")
-def crops(payload: CropRequest):
+def crops(payload: CropRequest, user: models.User = Depends(current_user)):
     return {"recommendations":recommend_crops(payload),
+            "data_provenance":{"status":"illustrative_demo_data","catalogue_version":"0.1.0","source":"KisanSetu starter catalogue","last_verified":None},
             "notice":"Prototype scoring uses illustrative crop parameters. Validate with local agricultural experts before real-world use."}
 
 @app.post("/api/v1/recommendations/fertilizer")
-def fertilizer(payload: FertilizerRequest):
-    return fertilizer_plan(payload)
+def fertilizer(payload: FertilizerRequest, user: models.User = Depends(current_user)):
+    result = fertilizer_plan(payload)
+    result["data_provenance"] = {"status":"illustrative_baseline_or_user_supplied_soil_test_values", "source":"KisanSetu starter nutrient baselines", "last_verified":None}
+    return result
 
 @app.post("/api/v1/simulator/compare")
-def simulator(payload: SimulatorRequest):
+def simulator(payload: SimulatorRequest, user: models.User = Depends(current_user)):
     result = compare_scenarios(payload)
     if not result["valid"]:
         raise HTTPException(status_code=422, detail=result)
     return result
 
 @app.post("/api/v1/schemes/match")
-def schemes(payload: SchemeRequest):
+def schemes(payload: SchemeRequest, user: models.User = Depends(current_user)):
     return {"matches":match_schemes(payload),
+            "data_provenance":{"status":"illustrative_catalogue","last_verified":None,"note":"Catalogue rules are not live-verified. Confirm with the official programme authority."},
             "notice":"Potential matches only. Check current official rules and exclusions before applying."}
 
+
+@app.get("/api/v1/data-sources")
+def data_sources():
+    return {"sources":[
+        {"name":"Open-Meteo Geocoding and Forecast API","domain":"Weather","url":"https://open-meteo.com/","status":"live_external_api","coverage":"Geocoded district/city forecast; not a crop-specific advisory"},
+        {"name":"AGMARKNET / data.gov.in daily mandi prices","domain":"Market prices","url":"https://agmarknet.gov.in/","status":"live_when_DATA_GOV_IN_API_KEY_configured","coverage":"Commodity/market records exposed by the configured government dataset"},
+        {"name":"KisanSetu crop catalogue","domain":"Crop planning","url":None,"status":"illustrative_demo_data","coverage":"Not district/variety validated"},
+        {"name":"KisanSetu nutrient baselines","domain":"Nutrient overview","url":None,"status":"illustrative_demo_data","coverage":"Not a soil-test-based fertilizer prescription"},
+        {"name":"Government programme catalogue","domain":"Schemes","url":"https://www.myscheme.gov.in/","status":"reference_links_not_live_verified","coverage":"Potential match only; official eligibility must be checked"}
+    ]}
+
+@app.get("/api/v1/market/mandi")
+def mandi_prices(state: str, commodity: str, limit: int = 20, user: models.User = Depends(current_user)):
+    """Fetch government market-price records when a data.gov.in API key is configured."""
+    api_key = os.getenv("DATA_GOV_IN_API_KEY")
+    if not api_key:
+        raise HTTPException(status_code=503, detail="Live mandi data is not configured. Set DATA_GOV_IN_API_KEY from data.gov.in to enable this feed.")
+    from urllib.parse import urlencode
+    params = {"api-key": api_key, "format": "json", "limit": max(1, min(limit, 100)),
+              "filters[state]": state, "filters[commodity]": commodity}
+    url = "https://api.data.gov.in/resource/9ef84268-d588-465a-a308-a864a43d0070?" + urlencode(params)
+    try:
+        req = Request(url, headers={"User-Agent":"KisanSetu/1.0"})
+        with urlopen(req, timeout=12) as response:
+            payload = json.loads(response.read().decode("utf-8"))
+        records = payload.get("records", [])
+        return {"records": records, "count": len(records), "source": "AGMARKNET via data.gov.in",
+                "source_url": "https://agmarknet.gov.in/", "retrieved_at": datetime.now(timezone.utc).isoformat(),
+                "notice": "Reported market observations, not a guaranteed farm-gate sale price. Check grade, variety, date and transport costs."}
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail="Government mandi data service is temporarily unavailable.") from exc
 
 ADVISORY_CARDS = [
     {
@@ -150,7 +254,7 @@ ADVISORY_CARDS = [
 ]
 
 @app.post("/api/v1/assistant/ask")
-def ask_advisor(payload: AssistantRequest):
+def ask_advisor(payload: AssistantRequest, user: models.User = Depends(current_user)):
     question = payload.question.lower()
     matched = next((card for card in ADVISORY_CARDS if any(word in question for word in card["keywords"])), None)
     if matched:
@@ -165,4 +269,4 @@ def ask_advisor(payload: AssistantRequest):
             + ". For a reliable recommendation, please share the crop name and the specific issue (for example: sowing time, pest symptoms, irrigation or input planning). "
             "I don't want to guess on a decision that could affect your crop. For a field-specific answer, verify with your local KVK or agriculture officer."
         )
-    return {"answer": answer, "mode": "curated_advisory_cards", "grounding": "The answer is based on the starter advisory knowledge cards, not a live web search or a generative model."}
+    return {"answer": answer, "mode": "curated_advisory_cards", "sources": [matched["source"]] if matched else [], "grounding": "The answer is based on the starter advisory knowledge cards, not a live web search or a generative model."}
