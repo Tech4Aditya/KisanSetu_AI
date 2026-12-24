@@ -52,3 +52,8 @@ class SchemeRequest(BaseModel):
     land_acres: float = Field(gt=0)
     farmer_category: Literal["small_marginal", "other"] = "small_marginal"
     owns_land: bool = True
+
+
+class AssistantRequest(BaseModel):
+    question: str = Field(min_length=2, max_length=1200)
+    context: dict = {}

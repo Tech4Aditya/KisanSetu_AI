@@ -1,6 +1,6 @@
 # KisanSetu AI
 
-A full-stack hackathon prototype for farm decision support. This repository starts with working, explainable baseline engines rather than fake AI responses.
+A full-stack farm decision-support workspace for farm decision support. This repository starts with working, explainable baseline engines rather than fake AI responses.
 
 ## Included in this starter
 
@@ -81,3 +81,8 @@ This is a working prototype foundation, not certified agricultural advice. Crop 
 4. Add weather and mandi-price providers with caching and timestamps.
 5. Build RAG over verified ICAR/state agricultural university documents with citations.
 6. Add automated tests and field validation with farmers/agronomists.
+
+
+## Current advisory behavior
+
+The `/api/v1/assistant/ask` endpoint uses a small curated set of deterministic advisory cards. It is not an LLM or full RAG pipeline. It avoids inventing field-specific prescriptions and asks for more detail when the question is outside its knowledge cards. Live weather and mandi feeds are not connected yet.
